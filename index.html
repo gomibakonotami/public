@@ -28,4 +28,135 @@ ondblclick=()=>{x=0;y=0;v=0;last=performance.now()+4000};
   c.style.transform=`rotateX(${x}deg) rotateY(${y}deg)`;
   requestAnimationFrame(loop);
 })(0);
-</script></body></html>
+</script>
+<style>
+#fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
+#card{z-index:1;transition:scale 1s cubic-bezier(.2,1.4,.4,1),translate 1s ease-out,opacity .5s}
+body.closed #card{scale:.2;translate:0 30vh;opacity:0}
+#env{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;background:#8f1d18;border:0;padding:0;cursor:pointer;transition:opacity .6s .7s,visibility 0s 1.3s;color:#ffe9b0;font:700 18px serif}
+#env.open{opacity:0;visibility:hidden}
+.ev{position:relative;width:min(82vw,420px);aspect-ratio:3/2;background:#fbf3df;box-shadow:0 12px 30px #0006;perspective:900px}
+.ev:before{content:"";position:absolute;inset:0;background:#efe2c2;clip-path:polygon(0 100%,50% 45%,100% 100%)}
+.flap{position:absolute;inset:0 0 40%;background:#e6d5ab;clip-path:polygon(0 0,100% 0,50% 100%);transform-origin:top;transition:transform .7s}
+.seal{position:absolute;left:50%;top:60%;translate:-50% -50%;width:64px;height:64px;border-radius:50%;background:#c4372b;display:grid;place-items:center;font-size:30px;transition:opacity .3s}
+#env.open .flap{transform:rotateX(180deg)}
+#env.open .seal{opacity:0}
+</style>
+<canvas id="fx"></canvas>
+<button id="env"><span class="ev"><span class="flap"></span><span class="seal">賀</span></span><span>タップして開く</span></button>
+<script>
+const env=document.getElementById('env'),fx=document.getElementById('fx'),g=fx.getContext('2d');
+let ps=[],opened=false;
+document.body.classList.add('closed');
+function fit(){fx.width=innerWidth;fx.height=innerHeight}
+fit();addEventListener('resize',fit);
+const colors=['#ffd54a','#ff6b6b','#7ee0ff','#b7ff8a','#ffffff','#ff9ee5'];
+function firework(){
+  const cx=innerWidth*(.1+Math.random()*.8),cy=innerHeight*(.1+Math.random()*.45),c=colors[Math.random()*colors.length|0];
+  for(let i=0;i<70;i++){const a=Math.PI*2*i/70,sp=2+Math.random()*3.5;ps.push({x:cx,y:cy,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,g:.04,life:80,c,r:2.5})}
+}
+function confetti(n){
+  for(let i=0;i<n;i++)ps.push({x:Math.random()*innerWidth,y:-Math.random()*innerHeight*.5,vx:Math.random()-.5,vy:1+Math.random()*2,g:0,life:600,c:colors[i%colors.length],r:4})
+}
+env.onclick=()=>{
+  if(opened)return;opened=true;
+  env.classList.add('open');
+  setTimeout(()=>{
+    x=0;y=0;v=0;last=performance.now()+4000;
+    document.body.classList.remove('closed');
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+    confetti(160);
+    for(let i=0;i<5;i++)setTimeout(firework,i*350);
+    setInterval(()=>{if(!document.hidden){firework();confetti(15)}},1800);
+  },700);
+};
+(function draw(){
+  g.clearRect(0,0,fx.width,fx.height);
+  ps=ps.filter(p=>p.life-->0&&p.y<fx.height+20);
+  for(const p of ps){p.vy+=p.g;p.x+=p.vx;p.y+=p.vy;if(p.g){p.vx*=.98;p.vy*=.98}
+    g.globalAlpha=Math.min(1,p.life/40);g.fillStyle=p.c;g.fillRect(p.x,p.y,p.r,p.g?p.r:p.r*2)}
+  requestAnimationFrame(draw);
+})();
+</script>
+
+<button id="snd" style="position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:5;padding:8px 14px;border:0;border-radius:20px;background:#fff;color:#8f1d18;font:14px sans-serif" hidden>♪ 音を消す</button>
+<script>
+// 琴風の音と太鼓を使ったオリジナルBGM(音源ファイル不要)
+const snd=document.getElementById('snd');
+let ac,master,muted=false,step=0,next=0;
+const F={D4:293.66,E4:329.63,G4:392,A4:440,B4:493.88,D5:587.33,E5:659.25,G5:783.99,A5:880,_:0};
+const mel=('D5 _ E5 D5 B4 _ A4 _ B4 D5 E5 _ D5 _ _ _ '+
+ 'G5 _ A5 G5 E5 _ D5 _ E5 G5 D5 _ B4 _ _ _ '+
+ 'A4 B4 D5 _ E5 D5 B4 _ A4 _ G4 A4 B4 _ _ _ '+
+ 'D5 E5 G5 _ A5 G5 E5 D5 E5 _ D5 _ D5 _ _ _').split(' ');
+function pluck(f,t,vol){
+  [1,2,3].forEach((h,i)=>{const o=ac.createOscillator(),g=ac.createGain();
+    o.type=i?'sine':'triangle';o.frequency.value=f*h;
+    g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol/(i*2+1),t+.008);
+    g.gain.exponentialRampToValueAtTime(.001,t+1.4/h);
+    o.connect(g).connect(master);o.start(t);o.stop(t+1.5)});
+}
+function drum(t,vol){
+  const o=ac.createOscillator(),g=ac.createGain();
+  o.frequency.setValueAtTime(150,t);o.frequency.exponentialRampToValueAtTime(55,t+.2);
+  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+.4);
+  o.connect(g).connect(master);o.start(t);o.stop(t+.45);
+}
+function schedule(){
+  while(next<ac.currentTime+.3){
+    const i=step%mel.length;
+    if(F[mel[i]])pluck(F[mel[i]],next,.22);
+    if(i%8===0){pluck(F.D4,next,.12);pluck(F.A4,next+.04,.1);drum(next,.3)}
+    if(i%16===14)drum(next,.18);
+    next+=.27;step++;
+  }
+}
+env.addEventListener('click',()=>{
+  if(ac)return;
+  ac=new (window.AudioContext||window.webkitAudioContext)();
+  master=ac.createGain();master.connect(ac.destination);
+  ac.resume();next=ac.currentTime+.8;setInterval(schedule,80);snd.hidden=false;
+});
+snd.onpointerdown=e=>e.stopPropagation();
+snd.onclick=()=>{muted=!muted;master.gain.value=muted?0:1;snd.textContent=muted?'♪ 音を出す':'♪ 音を消す'};
+document.addEventListener('visibilitychange',()=>{if(ac)document.hidden?ac.suspend():ac.resume()});
+</script>
+
+<canvas id="tapfx" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:4"></canvas>
+<script>
+// タップした場所にエフェクト(ドラッグで回すときは出さない)
+const tc=document.getElementById('tapfx'),t2=tc.getContext('2d');
+let taps=[],down=null;
+function tfit(){tc.width=innerWidth;tc.height=innerHeight}
+tfit();addEventListener('resize',tfit);
+addEventListener('pointerdown',e=>{down=e.target.closest&&e.target.closest('button')?null:{x:e.clientX,y:e.clientY}});
+addEventListener('pointerup',e=>{
+  if(!down||!opened||Math.hypot(e.clientX-down.x,e.clientY-down.y)>8)return;
+  const words=['🎍','🌅','✨','🌸','賀','福','寿'];
+  taps.push({ring:true,x:e.clientX,y:e.clientY,life:30});
+  for(let i=0;i<28;i++){const a=Math.PI*2*i/28,sp=2+Math.random()*4;
+    taps.push({x:e.clientX,y:e.clientY,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,life:45,c:colors[i%colors.length],w:i%4?null:words[Math.random()*words.length|0]})}
+});
+(function tdraw(){
+  t2.clearRect(0,0,tc.width,tc.height);
+  taps=taps.filter(p=>p.life-->0);
+  for(const p of taps){
+    t2.globalAlpha=Math.min(1,p.life/25);
+    if(p.ring){t2.strokeStyle='#ffe9b0';t2.lineWidth=3;t2.beginPath();t2.arc(p.x,p.y,(30-p.life)*3.5,0,7);t2.stroke();continue}
+    p.x+=p.vx;p.y+=p.vy;p.vx*=.95;p.vy=p.vy*.95+.08;
+    t2.fillStyle=p.w?'#ffd54a':p.c;
+    if(p.w){t2.font='bold 24px serif';t2.fillText(p.w,p.x,p.y)}
+    else{t2.beginPath();t2.arc(p.x,p.y,3.5,0,7);t2.fill()}
+  }
+  requestAnimationFrame(tdraw);
+})();
+</script>
+
+<style>
+#msg{position:fixed;left:0;right:0;top:calc(1.5vh + env(safe-area-inset-top,0px));z-index:3;pointer-events:none;text-align:center;white-space:nowrap;font:700 min(8vw,6vh)/1.2 "Hiragino Mincho ProN","Yu Mincho",serif;color:#ffe27a;text-shadow:0 0 4px #8f1d18,0 0 8px #8f1d18,0 3px 6px #000}
+#msg span{display:inline-block;opacity:0}
+#env.open~#msg span{animation:pop .7s cubic-bezier(.2,1.8,.4,1) forwards}
+@keyframes pop{from{opacity:0;transform:translateY(-30px) scale(2)}to{opacity:1;transform:none}}
+</style>
+<div id="msg" aria-label="あけましておめでとう"><span style="animation-delay:1.20s">あ</span><span style="animation-delay:1.32s">け</span><span style="animation-delay:1.44s">ま</span><span style="animation-delay:1.56s">し</span><span style="animation-delay:1.68s">て</span><span style="animation-delay:1.80s">お</span><span style="animation-delay:1.92s">め</span><span style="animation-delay:2.04s">で</span><span style="animation-delay:2.16s">と</span><span style="animation-delay:2.28s">う</span></div>
+</body></html>
